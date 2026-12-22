@@ -1,0 +1,17 @@
+{
+  "name": "turnbase",
+  "version": "0.9.0",
+  "private": true,
+  "description": "An RPG-styled project tracker for freelancers: quests, time, invoices, contracts and tax records, with an MCP server so Claude Code can work the same board.",
+  "bin": {
+    "turnbase": "./bin/turnbase.js"
+  },
+  "scripts": {
+    "start": "node bin/turnbase.js serve",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "dependencies": {}
+}

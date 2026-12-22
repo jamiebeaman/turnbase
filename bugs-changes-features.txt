@@ -1,0 +1,46 @@
+Post a quest UI:
+- When you create a quest it should open to that new quest
+
+Quest UI:
+    - Have a settings cog wheel in the main Quest box to set hourly rate, or flat fee
+
+Add a task:
+    - When creating a task make ability to set if the task is billable
+        - non billable tasks should not be logged in the invoice generation
+    - In the Add task / edit task menu Have urgency be a selectable set of severity value badges, with their different urgency colours encoded
+    - setting a time in the add task menu doesnt add time
+    - if you mark a billable task as complete that has no time set, prompt the user to add time.
+    - In the link a client menu, if existing is selected, don't show the name, contact name, email, and address field. Instead show their values as immutable text.
+        - if the new option is selected, remove the select a client dropdown, only show the name, contact name, email, and address as fillable fields
+
+Invoice generation:
+    - only send completed tasks to history when a invoice is issued
+    - If hourly rate is set to 0, and a billable task is invoiced, it should prompt the user to set an hourly rate.
+    - When an invoice is generated the viewport goes to the top, it should stay where it is
+    - have upload invoice be an option.
+        - we will need to decide how to resolve the tax generation (perhaps explicitly tell user that any uploaded invoice will not be recorded in the income tax generator), or in the tax form generator for any external invoices, allow the user to add payment amount, taxes collected, and expenses (with expense option) on to that invoice
+
+- Contract generation:
+    - if flat fee is selected, don't show hourly rate field, vise versa is hourly is selected
+    - if hourly rate, or flat fee is already set for project, then have that as auto filled.
+    - keep menu state filled in if the user clicks out of the menu
+    - make contract generation menu a 2 step menu
+        - user enters fee / rate, max hours and estimated hours in first menu
+        - user clicks "ADD SCOPE" menu moves to a big text area where a user can fill in task items and deliverables (give option to auto fill in current active items as tasks if they have already outlined the scope in the task list, separated by commas).
+        - have place holder text that gives a brief example scope.
+        - have an optional "add expenses" button to the scope definition page of the menu, which reveals a dynamic list, that allows the user to add an expense with expense name and dollar amount
+        - have an autofill expenses option that fills in all the expenses already logged in the expenses section
+        - Then have generate contract button that generates the contract
+    - Have upload contract as an option for users who have their own contracts
+    - after generating a contract, dont have the viewport go to the top of the page, stay where it is.
+
+What's next list on homepage should only show top 5 items, and have a scroll bar to see the rest.
+    - Marking as complete should remove it from the What's next list
+
+If a client is linked to a quest, show it in the quest card on the bounty board
+
+Create have an "Archive" tab on the main page that saves past archived quests as a simple list with the timestamp they were deleted and an option to unarchive, if you click on them it opens with a - ARCHIVED next to the title.
+    - make an option to permenantly delete the quest in the archive with a clear warning
+
+Make it possible to ARCHIVE a quest from within the quest. removes from the bounty board and puts it in the archive list. give a message that it will still be visible in the archive tab. redirect to the bounty board.
+    - add this functionality to the MCP tools

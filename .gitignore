@@ -1,0 +1,18 @@
+# Turnbase keeps all real data outside this repo, in XDG dirs (see
+# src/core/paths.js) — so there should never be a database or business
+# config to ignore here. These entries are a backstop, not the primary
+# guarantee, for anyone who points TURNBASE_DATA_DIR at this folder during
+# development.
+/data/
+*.db
+*.db-wal
+*.db-shm
+/config/business.config.js
+/.turnbase-dev/
+
+node_modules/
+*.log
+.DS_Store
+
+# Words scripts/publish-public must never publish. Local only.
+/.public-deny

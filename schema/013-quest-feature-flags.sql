@@ -1,0 +1,48 @@
+-- Turnbase v2: per-quest feature flags (invoiceable, contracts, expenses)
+--
+-- Three independent capability gates: invoiceable controls whether a quest
+-- can be invoiced at all, contracts_enabled whether a contract can be
+-- drafted/uploaded for it, expenses_enabled whether an expense can be
+-- logged against it. Each is checked at every real write entry point in
+-- src/core/invoices.js, contracts.js, and expenses.js — not just hidden in
+-- the tavern UI — so an MCP tool call gets the identical refusal a browser
+-- would.
+--
+-- This deliberately reverses schema/007-task-billable.sql's own stated
+-- decision: "Deliberately no 'billable' concept on a whole quest — only
+-- per-task." That was the right call at the time; this is a considered,
+-- explicit reversal by request, not an oversight — the same shape as this
+-- project's later reversal of "Claude never logs time" for set_task_time
+-- (see mcp/tools.js's header comment). invoiceable is NOT the same concept
+-- as tasks.billable, and the distinct name is deliberate so the two don't
+-- collide in a reader's head: tasks.billable means "keep this task's own
+-- minutes out of an invoice's rollup" (an amount-shaping flag, see
+-- tasks.getTaskTree()'s billableUninvoicedMinutes) — the task still exists,
+-- still gets worked, its time just never bills. projects.invoiceable means
+-- "this quest has no invoicing capability at all" — a feature gate, not an
+-- amount adjustment.
+--
+-- DEFAULT 1 on all three backfills every existing quest — including ones
+-- with real issued invoices — to exactly today's behavior; nothing changes
+-- for data that predates this migration. This is a COLUMN default, not the
+-- same thing as the tavern UI's dialog default: "Post a New Quest" starts
+-- the Invoiceable checkbox unchecked (it repurposes the old client-side-only
+-- "Billable" checkbox, which already defaulted unchecked), while
+-- quests.createQuest()'s own JS parameter default matches this column
+-- (true) — a caller that doesn't mention the flags at all, including the
+-- create_quest MCP tool, gets a fully-enabled quest, identical to every
+-- quest that existed before this feature shipped.
+--
+-- Cross-field validation (there is none here — each flag is independently
+-- boolean, unlike billing_mode/flat_fee_cents' exclusivity) still can't be
+-- a column-level detail beyond "is this 0 or 1", per schema/008's own note
+-- that a CHECK on an ADDed column can only reference that column. Real
+-- validation lives in quests.validateFeatureFlags() — and deliberately
+-- rejects anything that isn't a real boolean, rather than coercing with
+-- Boolean(...) the way tasks.updateTask() does for the per-task billable
+-- flag. These three gate whole capability areas: Boolean("false") is true,
+-- which would be a genuine hazard for a flag whose entire job is refusal.
+
+ALTER TABLE projects ADD COLUMN invoiceable        INTEGER NOT NULL DEFAULT 1 CHECK (invoiceable IN (0, 1));
+ALTER TABLE projects ADD COLUMN contracts_enabled  INTEGER NOT NULL DEFAULT 1 CHECK (contracts_enabled IN (0, 1));
+ALTER TABLE projects ADD COLUMN expenses_enabled   INTEGER NOT NULL DEFAULT 1 CHECK (expenses_enabled IN (0, 1));

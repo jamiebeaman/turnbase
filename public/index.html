@@ -1,0 +1,727 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Turnbase</title>
+<link rel="stylesheet" href="/tavern.css" />
+</head>
+<body>
+
+<!-- Hidden until a session is confirmed (see bootstrap() in app.js) — an
+     unauthenticated visitor sees only the login view rendered into #app,
+     never the board/tax links or Settings. -->
+<header class="tb-header" hidden>
+  <a href="#/" class="tb-header__brand" aria-label="Turnbase — back to the bounty board"><pre class="tb-ascii-banner" aria-hidden="true">+==============================+
+|       T U R N B A S E        |
+| the bounty board for rogues  |
++==============================+</pre></a>
+  <div class="tb-header__actions">
+    <button type="button" class="tb-btn tb-header__menu-toggle" aria-haspopup="true"
+            aria-expanded="false" aria-controls="header-menu" aria-label="Menu">&#9776;</button>
+  </div>
+  <nav class="tb-header__menu" id="header-menu">
+    <a href="#/tax" class="tb-btn tb-header__tax">Tax Worksheet</a>
+    <a href="#/invoices" class="tb-btn tb-header__invoices">Invoices</a>
+    <button type="button" class="tb-btn tb-header__settings" data-action="open-settings">Settings</button>
+    <button type="button" class="tb-btn tb-header__logout" data-action="logout">
+      Logout <span class="tb-header__logged-in-as">(Logged in as <span class="tb-header__profile" id="header-profile-name"></span>)</span>
+    </button>
+  </nav>
+</header>
+
+<main id="app" aria-live="polite"></main>
+
+<!-- Post / edit a Quest. Only "create" is used in Phase 1; the same markup
+     will take an edit mode later without needing new fields. -->
+<dialog id="quest-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-quest" aria-label="Close">&#10005;</button>
+  <form id="quest-form">
+    <h2>Post a New Quest</h2>
+
+    <label class="tb-field">
+      Name
+      <input type="text" name="name" required maxlength="200" autocomplete="off" />
+    </label>
+
+    <label class="tb-field"><input type="checkbox" name="invoiceable" /> Invoiceable</label>
+
+    <fieldset class="tb-field" data-field="billing-mode">
+      <legend>Billing</legend>
+      <label class="tb-field__inline"><input type="radio" name="billingMode" value="hourly" checked /> Hourly</label>
+      <label class="tb-field__inline"><input type="radio" name="billingMode" value="flat" /> Flat fee</label>
+    </fieldset>
+
+    <label class="tb-field" data-field="hourly">
+      Hourly rate
+      <input type="text" name="defaultRate" placeholder="e.g. 85.00" inputmode="decimal" />
+    </label>
+
+    <label class="tb-field" data-field="flat">
+      Flat fee
+      <input type="text" name="flatFee" placeholder="e.g. 5000.00" inputmode="decimal" />
+    </label>
+
+    <label class="tb-field"><input type="checkbox" name="contractsEnabled" checked /> Contracts</label>
+    <label class="tb-field"><input type="checkbox" name="expensesEnabled" checked /> Expenses</label>
+
+    <label class="tb-field">
+      Local directory (optional)
+      <input type="text" name="localDir" placeholder="/home/you/Projects/..." autocomplete="off" />
+    </label>
+
+    <label class="tb-field">
+      Notes (optional)
+      <textarea name="notes" rows="3"></textarea>
+    </label>
+
+    <p class="tb-dialog__error" id="quest-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-quest" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Post Quest</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- One dialog, three modes (add / edit / complete) — see MODE_FIELDS in
+     app.js, which shows/hides the field groups below by data-field. Edit
+     also doubles as where you log more time and delete the task, rather
+     than either having its own dialog or button on the task row. -->
+<dialog id="task-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-task" aria-label="Close">&#10005;</button>
+  <form id="task-form">
+    <h2 id="task-dialog-title">Add Task</h2>
+
+    <input type="hidden" name="mode" />
+    <input type="hidden" name="taskId" />
+    <input type="hidden" name="questSlug" />
+    <input type="hidden" name="parentId" />
+    <!-- Carries the task's billable status into complete mode specifically —
+         not the visible "billable" checkbox above/below (add/edit only,
+         absent from MODE_FIELDS.complete): that checkbox's own .checked
+         state is whatever an earlier add/edit dialog left it at, unrelated
+         to whichever task is currently being completed. -->
+    <input type="hidden" name="taskBillable" />
+    <!-- Whether this task already has unbilled time logged on it, from
+         before this dialog was even opened — complete mode's hours/minutes
+         fields below are for logging ADDITIONAL time at the moment of
+         completion (optional, and never pre-filled the way edit mode's
+         are: completeTask() adds a new time entry rather than replacing the
+         total, so pre-filling would double it). Without this, the
+         billable-with-no-time prompt in the submit handler would only ever
+         see whatever's typed into those blank fields right now, and
+         incorrectly fire for a task that already has real logged time
+         simply because nothing new was typed on top of it. -->
+    <input type="hidden" name="taskHasTime" />
+
+    <label class="tb-field" data-field="title">
+      Title
+      <input type="text" name="title" maxlength="300" autocomplete="off" />
+    </label>
+
+    <!-- Same four values/order as the plain <select> this replaced — see
+         VALID_URGENCY in src/core/tasks.js — just picked with a row of
+         colour-coded badges instead. app.js needs no change: a RadioNodeList's
+         .value getter/setter behaves exactly like a <select>'s. -->
+    <fieldset class="tb-field tb-urgency" data-field="urgency">
+      <legend>Urgency</legend>
+      <label class="tb-urgency__option">
+        <input type="radio" name="urgency" value="low" />
+        <span class="tb-seal tb-seal--low" aria-hidden="true"></span>
+        Low
+      </label>
+      <label class="tb-urgency__option">
+        <input type="radio" name="urgency" value="normal" checked />
+        <span class="tb-seal tb-seal--normal" aria-hidden="true"></span>
+        Normal
+      </label>
+      <label class="tb-urgency__option">
+        <input type="radio" name="urgency" value="high" />
+        <span class="tb-seal tb-seal--high" aria-hidden="true"></span>
+        High
+      </label>
+      <label class="tb-urgency__option">
+        <input type="radio" name="urgency" value="critical" />
+        <span class="tb-seal tb-seal--critical" aria-hidden="true"></span>
+        Critical
+      </label>
+    </fieldset>
+
+    <label class="tb-field" data-field="dueDate">
+      Due date (optional)
+      <input type="date" name="dueDate" />
+    </label>
+
+    <label class="tb-field" data-field="billable">
+      <input type="checkbox" name="billable" checked /> Billable to client
+    </label>
+
+    <fieldset class="tb-field" data-field="time">
+      <legend>Log time (optional)</legend>
+      <label class="tb-field__inline">
+        Hours
+        <input type="number" name="hours" min="0" step="0.25" inputmode="decimal" />
+      </label>
+      <label class="tb-field__inline">
+        Minutes
+        <input type="number" name="minutes" min="0" step="1" inputmode="numeric" />
+      </label>
+    </fieldset>
+
+    <label class="tb-field" data-field="note">
+      Note (optional)
+      <textarea name="note" rows="2"></textarea>
+    </label>
+
+    <p class="tb-dialog__error" id="task-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="delete-task" class="tb-btn tb-dialog__delete" id="task-form-delete" hidden>Delete Task</button>
+      <!-- Escape hatch for the billable-with-no-time prompt below — shown
+           only in complete mode, only for a billable task. Completing with
+           no time is legitimate by design (see tasks.completeTask); the
+           prompt asks, it never forbids. -->
+      <button type="button" data-action="complete-task-no-time" class="tb-btn" id="task-form-complete-no-time" hidden>
+        Complete with No Time
+      </button>
+      <button type="button" data-action="cancel-task" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary" id="task-form-submit">Add Task</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Add Lore: one dialog for all three kinds. url/file fields toggle by
+     kind (see LORE_KIND_FIELDS in app.js); the note field stays visible
+     throughout — it's the note itself for kind=note, an optional
+     description alongside a link or file otherwise. -->
+<dialog id="lore-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-lore" aria-label="Close">&#10005;</button>
+  <form id="lore-form">
+    <h2>Add Lore</h2>
+
+    <input type="hidden" name="questSlug" />
+
+    <label class="tb-field">
+      Kind
+      <select name="kind">
+        <option value="note">Note</option>
+        <option value="url">Link</option>
+        <option value="file">File</option>
+      </select>
+    </label>
+
+    <label class="tb-field">
+      Title
+      <input type="text" name="title" maxlength="300" autocomplete="off" required />
+    </label>
+
+    <label class="tb-field" data-field="url">
+      URL
+      <input type="text" name="url" placeholder="https://..." />
+    </label>
+
+    <label class="tb-field" data-field="file">
+      File
+      <input type="file" name="file" />
+    </label>
+
+    <label class="tb-field">
+      <span id="lore-note-label">Note</span>
+      <textarea name="note" rows="3"></textarea>
+    </label>
+
+    <p class="tb-dialog__error" id="lore-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-lore" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Add Lore</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Link a client: pick an existing one, or create one on the fly. No
+     separate "Clients" page — this is the only place a client gets
+     created, which is enough for how few of them there'll be. -->
+<dialog id="client-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-client" aria-label="Close">&#10005;</button>
+  <form id="client-form">
+    <h2>Link a Client</h2>
+
+    <input type="hidden" name="questSlug" />
+
+    <fieldset class="tb-field">
+      <legend>Client</legend>
+      <label class="tb-field__inline"><input type="radio" name="mode" value="existing" checked /> Existing</label>
+      <label class="tb-field__inline"><input type="radio" name="mode" value="new" /> New</label>
+    </fieldset>
+
+    <label class="tb-field" data-field="existing">
+      Select a client
+      <select name="clientId"></select>
+    </label>
+
+    <!-- Populated/updated by updateClientReadout() in app.js, on open and
+         on every clientId change — shows the selected client's own details
+         as plain text rather than editable fields, since picking "existing"
+         means using that client's record as-is, not editing it here. -->
+    <dl class="tb-field tb-client-readout" data-field="existing" id="client-readout">
+      <dt>Contact</dt>
+      <dd data-role="contactName">&mdash;</dd>
+      <dt>Email</dt>
+      <dd data-role="email">&mdash;</dd>
+      <dt>Address</dt>
+      <dd data-role="address">&mdash;</dd>
+    </dl>
+
+    <label class="tb-field" data-field="new">
+      Name
+      <input type="text" name="name" maxlength="200" autocomplete="off" />
+    </label>
+    <label class="tb-field" data-field="new">
+      Contact name (optional)
+      <input type="text" name="contactName" autocomplete="off" />
+    </label>
+    <label class="tb-field" data-field="new">
+      Email (optional)
+      <input type="text" name="email" autocomplete="off" />
+    </label>
+    <label class="tb-field" data-field="new">
+      Address (optional)
+      <textarea name="address" rows="2"></textarea>
+    </label>
+
+    <p class="tb-dialog__error" id="client-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-client" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Link Client</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="expense-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-expense" aria-label="Close">&#10005;</button>
+  <form id="expense-form">
+    <h2>Log Expense</h2>
+
+    <input type="hidden" name="questSlug" />
+
+    <label class="tb-field">
+      Description
+      <input type="text" name="description" maxlength="300" autocomplete="off" required />
+    </label>
+    <label class="tb-field">
+      Amount
+      <input type="text" name="amount" placeholder="e.g. 19.99" inputmode="decimal" required />
+    </label>
+    <label class="tb-field">
+      Date incurred (optional)
+      <input type="date" name="incurredOn" />
+    </label>
+    <label class="tb-field"><input type="checkbox" name="billable" checked /> Billable to client</label>
+
+    <label class="tb-field">
+      Tax category (optional — for the tax worksheet; can be changed later)
+      <select name="taxCategory">
+        <option value="">Uncategorized</option>
+      </select>
+    </label>
+
+    <p class="tb-dialog__error" id="expense-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-expense" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Log Expense</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Generating an invoice creates a draft immediately, using logged time
+     and uninvoiced expenses as they stand right now — there's no separate
+     preview step. A draft costs nothing to discard: don't like it, delete
+     it and generate again. -->
+<dialog id="invoice-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-invoice" aria-label="Close">&#10005;</button>
+  <form id="invoice-form">
+    <h2>Generate Invoice</h2>
+
+    <input type="hidden" name="questSlug" />
+
+    <!-- Shown only when the quest is hourly at $0 — see updateInvoiceRateWarning
+         in app.js. Same reasoning as .tb-notice's other use on the board:
+         a notice to resolve, not an error that already happened. -->
+    <div class="tb-notice" id="invoice-rate-warning" hidden>
+      <p>This quest has no hourly rate set — invoicing billable work needs one.</p>
+      <button type="button" class="tb-btn" data-action="set-quest-rate-from-invoice">Set an Hourly Rate</button>
+    </div>
+
+    <!-- Filled in by openInvoiceDialog() in app.js — a flat-fee quest has
+         nothing to warn about (there's no per-task rate to be missing), just
+         a note explaining what this draft is about to bill. -->
+    <p class="tb-dialog__hint" id="invoice-flat-note" hidden></p>
+
+    <label class="tb-field"><input type="checkbox" name="chargeGst" /> Charge GST</label>
+    <label class="tb-field"><input type="checkbox" name="chargePst" /> Charge PST</label>
+
+    <p class="tb-dialog__error" id="invoice-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-invoice" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary" id="invoice-form-submit">Create Draft</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- An invoice BY CLIENT, opened from the Invoices page: every invoiceable
+     quest linked to the client on one draft, one line per hourly quest and a
+     project-fee line per flat-fee one (see invoices.createDraftClientInvoice). The client <select> is filled in by
+     openClientInvoiceDialog() in app.js. -->
+<dialog id="client-invoice-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-client-invoice" aria-label="Close">&#10005;</button>
+  <form id="client-invoice-form">
+    <h2>Generate an Invoice</h2>
+    <p class="tb-dialog__hint">
+      Bills everything not yet invoiced across every quest linked to the client &mdash; one line per hourly quest,
+      each flat-fee quest's fee if it hasn't been invoiced yet (no time needed), plus those quests' billable
+      expenses. Quests with invoicing turned off are left out.
+    </p>
+
+    <label class="tb-field">
+      Client
+      <select name="clientId" required></select>
+    </label>
+
+    <label class="tb-field tb-field--check"><input type="checkbox" name="itemizeTasks" /> Itemize major tasks under each quest</label>
+    <label class="tb-field tb-field--check"><input type="checkbox" name="chargeGst" /> Charge GST</label>
+    <label class="tb-field tb-field--check"><input type="checkbox" name="chargePst" /> Charge PST</label>
+
+    <p class="tb-dialog__error" id="client-invoice-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-client-invoice" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary" id="client-invoice-form-submit">Create Draft</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- How invoices get numbered — a per-profile setting, opened from the
+     Invoices page (see invoices.getNumberingSettings). Start-from only means
+     something when counting up, so its field hides in random mode (a
+     .tb-field, so the [hidden] override in tavern.css already covers it). The
+     "next invoice will be numbered ..." line is worked out live in app.js as
+     the fields change. -->
+<dialog id="invoice-numbering-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-invoice-numbering" aria-label="Close">&#10005;</button>
+  <form id="invoice-numbering-form">
+    <h2>Invoice Numbering</h2>
+    <p class="tb-dialog__hint">How the next invoices are numbered. Invoices already issued keep their numbers.</p>
+
+    <fieldset class="tb-field">
+      <legend>Numbering</legend>
+      <label class="tb-field__inline tb-field--check"><input type="radio" name="mode" value="increment" checked /> Count up</label>
+      <label class="tb-field__inline tb-field--check"><input type="radio" name="mode" value="random" /> Random code</label>
+    </fieldset>
+
+    <label class="tb-field" data-field="increment">
+      Start from (the last number already used)
+      <input type="text" name="startFrom" inputmode="numeric" maxlength="8" placeholder="0000" autocomplete="off" />
+    </label>
+
+    <label class="tb-field">
+      Prefix (optional)
+      <input type="text" name="prefix" maxlength="20" placeholder="e.g. INV-" autocomplete="off" />
+    </label>
+
+    <p class="tb-dialog__hint" id="invoice-numbering-preview" aria-live="polite"></p>
+
+    <p class="tb-dialog__error" id="invoice-numbering-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-invoice-numbering" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Records an invoice created and sent outside Turnbase entirely — the
+     real document already exists somewhere else; this just files a copy
+     and logs it for the tax register (see invoices.createUploadedInvoice).
+     Issued the moment it's uploaded — there's no draft stage, and no
+     Issue action anywhere for one of these, since there's no generated
+     number to allocate. Subtotal/GST/PST are optional; Total isn't, so a
+     blank amount section can't silently produce a $0.00 record. -->
+<dialog id="upload-invoice-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-upload-invoice" aria-label="Close">&#10005;</button>
+  <form id="upload-invoice-form">
+    <h2>Upload Invoice</h2>
+
+    <input type="hidden" name="questSlug" />
+
+    <label class="tb-field">
+      File
+      <input type="file" name="file" required />
+    </label>
+
+    <label class="tb-field">
+      Invoice number
+      <input type="text" name="externalNumber" placeholder="e.g. INV-2026-042" autocomplete="off" required />
+    </label>
+
+    <label class="tb-field">
+      Issue date
+      <input type="date" name="issueDate" required />
+    </label>
+
+    <label class="tb-field">
+      Subtotal (optional)
+      <input type="text" name="subtotal" placeholder="e.g. 140.00" inputmode="decimal" />
+    </label>
+    <label class="tb-field">
+      GST (optional)
+      <input type="text" name="gst" placeholder="e.g. 7.00" inputmode="decimal" />
+    </label>
+    <label class="tb-field">
+      PST (optional)
+      <input type="text" name="pst" placeholder="e.g. 9.80" inputmode="decimal" />
+    </label>
+    <label class="tb-field">
+      Total
+      <input type="text" name="total" placeholder="e.g. 156.80" inputmode="decimal" required />
+    </label>
+
+    <p class="tb-dialog__error" id="upload-invoice-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-upload-invoice" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Upload</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Generating a contract creates a draft immediately, same "cheap to
+     discard" shape as an invoice draft. Two steps in one dialog — payment
+     terms, then scope — rather than one long form: scope is where the
+     actual thinking happens, and it deserves its own uncluttered screen
+     rather than sharing one with a handful of payment fields above it.
+
+     data-step toggles like data-field does (kind toggles which payment
+     fields show, same pattern as the client dialog's existing/new toggle),
+     but deliberately isn't given the .tb-field class: .tb-step must never
+     pick up a `display` rule of its own in tavern.css, or [hidden] stops
+     working the exact way Chunk 1 had to fix for .tb-field (author CSS
+     beats the browser's own [hidden]{display:none} regardless of
+     specificity). If a future change needs to style .tb-step, add
+     `.tb-step[hidden] { display: none; }` alongside it in the same commit,
+     the same fix Chunk 1 and Chunk 12 both already needed. -->
+<dialog id="contract-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-contract" aria-label="Close">&#10005;</button>
+  <form id="contract-form">
+    <h2>Generate Contract</h2>
+
+    <input type="hidden" name="questSlug" />
+
+    <div class="tb-step" data-step="1">
+      <fieldset class="tb-field">
+        <legend>Payment</legend>
+        <label class="tb-field__inline"><input type="radio" name="kind" value="flat" checked /> Flat fee</label>
+        <label class="tb-field__inline"><input type="radio" name="kind" value="hourly" /> Hourly</label>
+      </fieldset>
+
+      <label class="tb-field" data-field="flat">
+        Total fee
+        <input type="text" name="value" placeholder="e.g. 5000.00" inputmode="decimal" />
+      </label>
+
+      <label class="tb-field" data-field="hourly">
+        Hourly rate
+        <input type="text" name="rate" placeholder="e.g. 120.00" inputmode="decimal" />
+      </label>
+      <label class="tb-field" data-field="hourly">
+        Maximum hours
+        <input type="number" name="maxHours" min="1" step="1" inputmode="numeric" />
+      </label>
+
+      <label class="tb-field">
+        Estimated hours (optional — shown as a non-binding planning note, never a billing input)
+        <input type="number" name="estimatedHours" min="0" step="1" inputmode="numeric" />
+      </label>
+
+      <div class="tb-dialog__actions">
+        <button type="button" data-action="cancel-contract" class="tb-btn">Cancel</button>
+        <button type="button" data-action="contract-add-scope" class="tb-btn tb-btn--primary">Add Scope &rarr;</button>
+      </div>
+    </div>
+
+    <div class="tb-step" data-step="2" hidden>
+      <label class="tb-field">
+        Scope of work
+        <textarea name="scopeDescription" rows="6" placeholder="e.g. Design and build a 5-page marketing site, integrate with the client's existing CMS, two rounds of revisions included&hellip;"></textarea>
+      </label>
+      <button type="button" data-action="contract-autofill-scope" class="tb-btn">Autofill from Active Tasks</button>
+
+      <label class="tb-field"><input type="checkbox" data-action="contract-toggle-expenses" /> Add reimbursable expenses</label>
+
+      <!-- Rows are plain divs, not .tb-field-wrapped inputs — there's no
+           fixed count of these, so each has to be added/removed by JS
+           rather than existing once in the markup. Same [hidden]-safety
+           reasoning as .tb-step above: no display rule of its own. -->
+      <div id="contract-expenses-section" hidden>
+        <div id="contract-expenses-rows"></div>
+        <button type="button" data-action="contract-add-expense-row" class="tb-btn">+ Add Row</button>
+        <button type="button" data-action="contract-autofill-expenses" class="tb-btn">Autofill Logged Expenses</button>
+      </div>
+
+      <div class="tb-dialog__actions">
+        <button type="button" data-action="contract-back" class="tb-btn">&larr; Back</button>
+        <button type="submit" class="tb-btn tb-btn--primary">Generate Contract</button>
+      </div>
+    </div>
+
+    <p class="tb-dialog__error" id="contract-form-error" role="alert"></p>
+  </form>
+</dialog>
+
+<!-- Records a services agreement created and signed outside Turnbase
+     entirely (see contracts.createUploadedContract). No draft/final
+     status, no Finalize action — it's already a permanent record the
+     moment it's uploaded; the only action offered is Delete. -->
+<dialog id="upload-contract-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-upload-contract" aria-label="Close">&#10005;</button>
+  <form id="upload-contract-form">
+    <h2>Upload Contract</h2>
+
+    <input type="hidden" name="questSlug" />
+
+    <label class="tb-field">
+      File
+      <input type="file" name="file" required />
+    </label>
+
+    <label class="tb-field">
+      Title
+      <input type="text" name="title" placeholder="e.g. Signed Services Agreement" autocomplete="off" required />
+    </label>
+
+    <label class="tb-field">
+      Effective date (optional — defaults to today)
+      <input type="date" name="effectiveDate" />
+    </label>
+
+    <p class="tb-dialog__error" id="upload-contract-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-upload-contract" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Upload</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- The quest's own settings: which features are on, and — only while
+     Invoiceable is checked — its billing preference (rate/flat-fee).
+     Renaming a quest, notes, directory all live elsewhere. Same flat/hourly
+     data-field toggle as the contract dialog above, now also gated by
+     Invoiceable the same way the create-quest dialog gates it. -->
+<dialog id="quest-settings-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-quest-settings" aria-label="Close">&#10005;</button>
+  <form id="quest-settings-form">
+    <h2>Quest Settings</h2>
+
+    <input type="hidden" name="questSlug" />
+
+    <!-- Renaming changes the display name only; the quest's slug (its URL and
+         MCP address) stays put — see quests.renameQuest. -->
+    <label class="tb-field">
+      Name
+      <input type="text" name="name" required maxlength="200" autocomplete="off" />
+    </label>
+
+    <label class="tb-field"><input type="checkbox" name="invoiceable" /> Invoiceable</label>
+
+    <fieldset class="tb-field" data-field="billing-mode">
+      <legend>Billing mode</legend>
+      <label class="tb-field__inline"><input type="radio" name="billingMode" value="hourly" checked /> Hourly</label>
+      <label class="tb-field__inline"><input type="radio" name="billingMode" value="flat" /> Flat fee</label>
+    </fieldset>
+
+    <label class="tb-field" data-field="hourly">
+      Hourly rate
+      <input type="text" name="rate" placeholder="e.g. 85.00" inputmode="decimal" />
+    </label>
+
+    <label class="tb-field" data-field="flat">
+      Flat fee
+      <input type="text" name="flatFee" placeholder="e.g. 5000.00" inputmode="decimal" />
+    </label>
+
+    <label class="tb-field"><input type="checkbox" name="contractsEnabled" /> Contracts</label>
+    <label class="tb-field"><input type="checkbox" name="expensesEnabled" /> Expenses</label>
+
+    <p class="tb-dialog__error" id="quest-settings-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-quest-settings" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Business info used on every invoice — one screen, no separate page.
+     jurisdiction's <option>s are filled in from the API when this opens
+     (see openSettingsDialog in app.js), so a new jurisdiction data file
+     shows up here with no markup change. -->
+<dialog id="settings-dialog" class="tb-dialog">
+  <button type="button" class="tb-dialog__close" data-action="cancel-settings" aria-label="Close">&#10005;</button>
+  <form id="settings-form">
+    <h2>Settings</h2>
+    <p class="tb-dialog__hint">Your business details, printed on every invoice exactly as entered — no fantasy wording here.</p>
+
+    <label class="tb-field">
+      Full name
+      <input type="text" name="fullName" maxlength="200" autocomplete="off" required />
+    </label>
+    <label class="tb-field">
+      Job title
+      <input type="text" name="jobTitle" maxlength="200" autocomplete="off" required />
+    </label>
+    <label class="tb-field">
+      Address
+      <textarea name="address" rows="3" required></textarea>
+    </label>
+    <label class="tb-field">
+      Phone (optional)
+      <input type="text" name="phone" autocomplete="off" />
+    </label>
+    <label class="tb-field">
+      Email (optional)
+      <input type="text" name="email" autocomplete="off" />
+    </label>
+    <label class="tb-field">
+      GST number (optional — leave blank until registered)
+      <input type="text" name="gstNumber" autocomplete="off" />
+    </label>
+    <label class="tb-field">
+      Payment instructions
+      <textarea name="paymentInstructions" rows="2" required></textarea>
+    </label>
+    <label class="tb-field">
+      Payment terms (days)
+      <input type="number" name="paymentTermsDays" min="0" step="1" required />
+    </label>
+    <label class="tb-field">
+      Tax jurisdiction
+      <select name="jurisdiction"></select>
+    </label>
+
+    <p class="tb-dialog__error" id="settings-form-error" role="alert"></p>
+
+    <div class="tb-dialog__actions">
+      <button type="button" data-action="cancel-settings" class="tb-btn">Cancel</button>
+      <button type="submit" class="tb-btn tb-btn--primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<script src="/app.js"></script>
+</body>
+</html>

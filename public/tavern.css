@@ -1,0 +1,1549 @@
+/*
+ * Turnbase — the tavern skin, 16-bit edition.
+ *
+ * Aim: a warm SNES-era RPG menu (Chrono Trigger / Secret of Mana territory —
+ * cream-and-brown windows, not the colder black-box FF/DQ style), not flat
+ * 8-bit. That's a deliberate distinction: 16-bit hardware could do smooth
+ * gradients and semi-transparency, so panels use a soft warm gradient fill
+ * inside a thick square pixel-bevel border, rather than solid flat colour.
+ * "Old school" comes from the geometry (square corners, hard offset
+ * shadows, no blur, no glow) and the type (monospace, uppercase, stepped
+ * drop-shadow) — not from desaturating the palette.
+ *
+ * The RPG theme lives entirely in this file and in the copy written into
+ * app.js — never in the invoice/contract/tax templates (src/render/), which
+ * stay strictly professional.
+ *
+ * No emoji, no photographic pictograms. The one bit of pixel iconography
+ * (the urgency gem, below) is hand-drawn in CSS via the box-shadow
+ * pixel-art technique — a grid of 2px squares, not an image asset.
+ *
+ * Type is VT323 (Google Fonts, OFL-licensed), self-hosted from fonts/ rather
+ * than linked from Google's CDN, so the app has no runtime network
+ * dependency — see the @font-face rule below and fonts/VT323-OFL.txt.
+ */
+
+:root {
+  /* The tavern at night: dark warm wood, so lit parchment panels glow
+     against it rather than sitting flush with a bright background. */
+  --bg: #1f1610;
+
+  /* Panel fill — warm cream-to-tan gradient, the Chrono-Trigger-ish "warm
+     window" rather than a cold flat box. */
+  --panel-top: #f6e8c4;
+  --panel-bottom: #e8cf95;
+
+  /* Pixel window frame: thick brown border, gold inner accent line. */
+  --frame: #6b4321;
+  --frame-dark: #2c1c10;
+  --frame-light: #e8c674;
+
+  --ink: #2c1c10;
+  --ink-soft: #6b4f34;
+
+  --ember-dark: #a3431a;
+  --gold: #c9932e;
+  --good: #3f7a3f;
+  --good-dark: #245024;
+
+  /* The quest-card pin, below — same gold as the accent lines, plus one
+     lighter tone for a single glint pixel. */
+  --pin-color: var(--gold);
+  --pin-highlight: #f3e0a8;
+
+  /* Urgency gem colours — same four-level scale as before, just redrawn
+     as a pixel gem instead of a wax seal. */
+  --seal-low: #5f9a52;
+  --seal-normal: #3f77ad;
+  --seal-high: #d9922e;
+  --seal-critical: #b8362a;
+
+  --shadow-hard: rgba(0, 0, 0, 0.55);
+}
+
+/* Self-hosted rather than linked from Google's CDN — keeps the app fully
+   offline-capable, consistent with everything else here (no npm install,
+   no build step, no external calls at runtime). OFL-licensed; license text
+   is alongside the font file in fonts/VT323-OFL.txt. Only the "latin"
+   subset is bundled (covers plain ASCII plus Latin-1 Supplement, e.g.
+   "Café") — the unicode-range below tells the browser exactly that, so an
+   out-of-range character (Vietnamese, Cyrillic, …) in a quest or task name
+   correctly falls through to the monospace fallback stack instead of
+   rendering as a missing-glyph box. */
+@font-face {
+  font-family: 'VT323';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('fonts/VT323-Regular.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+:root {
+  /* VT323 reads noticeably smaller than a typical monospace face at the
+     same declared size — this offsets that at the root so every rem-based
+     size in the file scales up together, rather than hand-adjusting each
+     one. (rem resolves against the root's font-size regardless of what
+     any ancestor — including body — sets, so this has to live here.) */
+  font-size: 22px;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background-color: var(--bg);
+  /* A faint diagonal hatch rather than a smooth gradient — reads as a
+     dithered tile background instead of a painted texture. */
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.025) 0px,
+    rgba(255, 255, 255, 0.025) 2px,
+    transparent 2px,
+    transparent 8px
+  );
+  color: var(--panel-top);
+  font-family: 'VT323', ui-monospace, 'Cascadia Code', 'Source Code Pro', Menlo, Consolas, 'Liberation Mono',
+    'Courier New', monospace;
+  line-height: 1.5;
+}
+
+a {
+  color: inherit;
+}
+
+h2,
+h3 {
+  margin: 0 0 0.5rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  text-shadow: 2px 2px 0 var(--shadow-hard);
+}
+
+/* Every interactive element gets a visible, high-contrast focus ring. */
+:focus-visible {
+  outline: 3px solid var(--gold);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tb-card,
+  .tb-btn {
+    transition: transform 0.1s steps(2), box-shadow 0.1s steps(2);
+  }
+}
+
+/* ---------------------------------------------------------------- header */
+
+/* Three columns: the banner in the middle, a flexible column either side, and
+   the menu in the right-hand one. A grid rather than the menu pinned to the
+   corner on top of a centred banner, which only works while the menu is
+   narrower than the space beside the banner — measured in a real browser, the
+   four-item menu is ~580px and the banner ~270px, so the pinned version
+   overlapped the banner at every width up to ~1500px, and a long profile name
+   in the Logout label made it worse. Here the menu's column is whatever room is
+   left beside the banner, and the menu wraps onto a second line when it
+   doesn't fit, so it can't overlap by construction. Position stays relative
+   because the dropdown and the hamburger toggle below are placed against it. */
+.tb-header {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  column-gap: 1rem;
+  padding: 1.5rem 1rem 1.75rem;
+  text-align: center;
+}
+
+.tb-header__brand {
+  grid-column: 2;
+  display: inline-block;
+  text-decoration: none;
+  color: var(--gold);
+}
+
+/* Positioned relative to .tb-header, not the brand link, so it stays
+   pinned to the corner regardless of how wide the ASCII banner renders
+   (it shrinks at the narrow breakpoint below). Holds only the hamburger
+   toggle button — display:none on a wide viewport, so this box is empty
+   and invisible there. */
+.tb-header__actions {
+  position: absolute;
+  top: 50%;
+  right: 1rem;
+  transform: translateY(-50%);
+}
+
+/* Fixed square box, glyph centred via flex, rather than sizing to content
+   like a normal .tb-btn — ☰ (U+2630) and ✕ (U+2715) are both outside
+   VT323's bundled Latin subset (see the @font-face comment above) so they
+   render in a browser fallback font, and that fallback's two glyphs don't
+   share an advance width the way VT323's own characters would. Without a
+   fixed box the button would visibly resize every time the icon swaps
+   open/closed (see setHeaderMenuOpen() in app.js). */
+.tb-header__menu-toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  padding: 0;
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+/* .tb-header__menu is a sibling of .tb-header__actions, not nested inside
+   it — deliberately, so that under the tablet/mobile breakpoint below it
+   can span edge-to-edge (left:0; right:0) relative to .tb-header itself
+   rather than being boxed in by .tb-header__actions's own narrow,
+   right-hugging width. On a wide viewport it is an ordinary item in the
+   header grid's right-hand column (see .tb-header above), right-aligned,
+   wrapping rather than overflowing when that column is narrow. */
+.tb-header__menu {
+  grid-column: 3;
+  justify-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tb-header__menu .tb-btn {
+  font-size: 0.75rem;
+  padding: 0.4rem 0.7rem;
+}
+
+.tb-header__tax,
+.tb-header__invoices {
+  text-decoration: none;
+}
+
+/* Logout is a full .tb-btn again, same as Tax Worksheet/Settings — the
+   whole button (its full padded box, not just the word "Logout") is the
+   click target, and its text colour comes from .tb-btn's own
+   `color: var(--ink)` with no override needed, so it's guaranteed to match
+   the other two items exactly rather than tracking them by hand. The
+   "(Logged in as X)" parenthetical lives inside the same button (so it's
+   part of the one clickable tab, not a separate non-interactive strip next
+   to it) — .tb-header__logged-in-as below only cancels the inherited
+   uppercase for that portion, so "Logout" still reads capitalized like the
+   other menu items while the profile name doesn't shout. */
+.tb-header__logged-in-as {
+  text-transform: none;
+}
+
+.tb-header__profile {
+  font-weight: bold;
+}
+
+/* .tb-header sets its own display:flex above, which otherwise beats the UA
+   stylesheet's [hidden]{display:none} at equal specificity — same fix
+   .tb-field/.tb-notice already needed for the same reason (author origin
+   always wins over user-agent origin). */
+.tb-header[hidden] {
+  display: none;
+}
+
+.tb-ascii-banner {
+  margin: 0;
+  font-family: inherit;
+  font-size: 0.95rem;
+  line-height: 1.3;
+  white-space: pre;
+  text-shadow: 2px 2px 0 var(--shadow-hard);
+}
+
+main#app {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 1rem 4rem;
+}
+
+.tb-loading {
+  color: var(--panel-bottom);
+}
+
+/* Unlike .tb-loading (always shown directly on the dark board background),
+   .tb-empty appears both there AND inside light panels (the "What's Next"
+   list, an empty quest's task tree) — a single fixed colour would be
+   illegible in one context or the other (checked: a fixed tan read at
+   1.25:1 against the cream panel, essentially invisible). Inheriting
+   whatever colour already applies and dimming it works in both. */
+.tb-empty {
+  font-style: italic;
+  opacity: 0.7;
+}
+
+/* Board-view banner for "business info isn't configured yet" — an amber
+   inset accent (var(--seal-high)) instead of the shared panel group's gold,
+   flagging it as a notice without borrowing --seal-critical's "something's
+   overdue/wrong" red; nothing has actually failed here. */
+.tb-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  margin-bottom: 1.5rem;
+  border: 3px solid var(--frame);
+  box-shadow: inset 0 0 0 2px var(--seal-high), 4px 4px 0 0 var(--shadow-hard);
+  background: linear-gradient(to bottom, var(--panel-top), var(--panel-bottom));
+  color: var(--ink);
+}
+
+.tb-notice p {
+  margin: 0;
+  font-weight: bold;
+}
+
+/* Same fix as .tb-field[hidden] above, needed here for the same reason:
+   .tb-notice sets its own display:flex, which otherwise beats the UA
+   stylesheet's [hidden]{display:none} — author origin always wins over
+   user-agent origin regardless of specificity or source order. Only
+   needed once a .tb-notice is ever conditionally hidden rather than only
+   ever conditionally rendered at all (the board's own business-config
+   banner is the latter — this is the first of the former). */
+.tb-notice[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- panel base
+
+   Shared recipe for every "window": square corners, thick brown border, a
+   gold inset accent line one step in from the edge, warm gradient fill,
+   and a hard (unblurred) drop shadow — the stacked box-shadow is what
+   fakes the accent line without a second element. */
+
+.tb-next,
+.tb-card,
+.tb-scroll,
+.tb-lore,
+.tb-expenses,
+.tb-invoices,
+.tb-invoices-page,
+.tb-contracts,
+.tb-tax,
+.tb-login,
+.tb-dialog,
+.tb-error {
+  border: 3px solid var(--frame);
+  box-shadow: inset 0 0 0 2px var(--frame-light), 4px 4px 0 0 var(--shadow-hard);
+  background: linear-gradient(to bottom, var(--panel-top), var(--panel-bottom));
+  color: var(--ink);
+}
+
+/* .tb-error is in the shared list above (so it keeps the same pixel-bevel
+   border/shadow as every other panel) but needs its own fill — this must
+   come AFTER the shared rule, since equal-specificity selectors resolve by
+   source order and an earlier declaration here would just get clobbered. */
+.tb-error {
+  background: var(--seal-critical);
+  color: #fff;
+  border-color: var(--frame-dark);
+  padding: 1rem;
+}
+
+/* ---------------------------------------------------------------- buttons */
+
+.tb-btn {
+  font: inherit;
+  font-size: 0.9rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.5rem 1rem;
+  border: 3px solid var(--frame);
+  box-shadow: inset 0 0 0 2px var(--frame-light), 3px 3px 0 0 var(--shadow-hard);
+  background: linear-gradient(to bottom, var(--panel-top), var(--panel-bottom));
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.tb-btn:hover {
+  background: linear-gradient(to bottom, #fff6e0, var(--panel-top));
+}
+
+.tb-btn:active {
+  transform: translate(3px, 3px);
+  box-shadow: inset 0 0 0 2px var(--frame-light);
+}
+
+.tb-btn--primary {
+  /* Both gradient stops individually checked against the button text
+     colour (#fff3e6) — 4.83:1 / 5.69:1 — since a lighter, more "ember"
+     orange here read fine visually but only cleared ~2.3:1, well under
+     WCAG AA's 4.5:1 for text this size. */
+  background: linear-gradient(to bottom, #b04f1c, var(--ember-dark));
+  border-color: var(--ember-dark);
+  color: #fff3e6;
+  font-weight: bold;
+}
+
+.tb-btn--primary:hover {
+  background: linear-gradient(to bottom, var(--ember-dark), #7a3012);
+}
+
+.tb-icon-btn {
+  font: inherit;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  padding: 0.15rem 0.5rem;
+  border: 2px solid var(--ink-soft);
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.tb-icon-btn:hover {
+  background: rgba(0, 0, 0, 0.08);
+}
+
+/* Same verified colour pair as .tb-dialog__delete (white on solid
+   --seal-critical, 5.83:1) but without its margin-right: auto positioning
+   trick, which only makes sense inside a .tb-dialog__actions row — this
+   sits in a plain list row instead. */
+.tb-icon-btn--danger {
+  background: var(--seal-critical);
+  border-color: var(--frame-dark);
+  color: #fff;
+}
+
+.tb-icon-btn--danger:hover {
+  background: var(--frame-dark);
+}
+
+/* Plain .tb-icon-btn the rest of the time — only lights up on hover, with
+   --good (a restorative, positive action, same hue the "Billed" note and
+   the done-checkbox already use elsewhere) rather than at rest like
+   --danger above, since unarchiving isn't a warning to carry all the
+   time. White text on --good checked at 5.16:1, comfortably past WCAG AA. */
+.tb-icon-btn--unarchive:hover {
+  background: var(--good);
+  border-color: var(--good-dark);
+  color: #fff;
+}
+
+.tb-back {
+  display: inline-block;
+  margin-bottom: 1rem;
+  color: var(--gold);
+  text-decoration: none;
+}
+
+.tb-back:hover {
+  text-decoration: underline;
+}
+
+/* ------------------------------------------------------------- next list */
+
+.tb-next {
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 2rem;
+}
+
+.tb-next-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  /* The list itself is uncapped now (app.js renders every actionable task,
+     not just the first several) — this is what turns "show 5" into a
+     visual limit instead of a data one. ~15.5rem is an estimate for five
+     single-line rows at this file's 22px root size (item padding + a
+     dashed border + the inter-item gap); a row that wraps to two lines on
+     a narrow viewport will show fewer than five before scrolling, which is
+     fine — the point is "don't show the whole list at once," not an exact
+     count. */
+  max-height: 15.5rem;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  /* Firefox: thumb/track. Chromium needs the ::-webkit-scrollbar rules
+     below instead — there's no single shorthand that styles both. */
+  scrollbar-color: var(--seal-high) transparent;
+}
+
+.tb-next-list::-webkit-scrollbar {
+  width: 10px;
+}
+
+.tb-next-list::-webkit-scrollbar-thumb {
+  background: var(--seal-high);
+}
+
+.tb-next-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tb-next-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.5rem 0;
+  border-bottom: 2px dashed var(--frame-light);
+  flex-wrap: wrap;
+}
+
+.tb-next-item:last-child {
+  border-bottom: none;
+}
+
+.tb-next-item__title {
+  font-weight: bold;
+  text-decoration: none;
+}
+
+.tb-next-item__title:hover {
+  text-decoration: underline;
+}
+
+.tb-next-item__quest {
+  color: var(--ink-soft);
+  font-size: 0.85rem;
+}
+
+/* -------------------------------------------------------------- bounty board */
+
+.tb-board__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+/* Groups the Archive toggle with Post a New Quest so both sit together on
+   the header's right side — .tb-board__header's own space-between only
+   has two slots (the heading, and whatever's opposite it), so two buttons
+   need a shared wrapper rather than becoming a third, evenly-spaced slot. */
+.tb-board__header-actions {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.tb-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 1.5rem;
+}
+
+.tb-card {
+  position: relative;
+  display: block;
+  padding: 1rem;
+  text-decoration: none;
+}
+
+/* The pin holding the card up — same diamond grid as the urgency gem,
+   recoloured gold with one glint pixel, centred on the card's top edge.
+   Centring math: the grid is 18px wide/tall but the shadow-caster itself
+   is a 2px box (the box-shadow pixel-art technique needs the caster sized
+   to one "pixel" — see the urgency-gem comment below), so `left: 50%`
+   alone would only centre that 2px box, not the 18px pattern it paints.
+   margin-left: -9px shifts it by the grid's actual half-width instead. */
+.tb-card::before {
+  content: '';
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  margin-left: -9px;
+  width: 2px;
+  height: 2px;
+  box-shadow: 8px 0px 0 0 var(--pin-color), 6px 2px 0 0 var(--pin-color), 8px 2px 0 0 var(--pin-color),
+    10px 2px 0 0 var(--pin-color), 4px 4px 0 0 var(--pin-highlight), 6px 4px 0 0 var(--pin-color),
+    8px 4px 0 0 var(--pin-color), 10px 4px 0 0 var(--pin-color), 12px 4px 0 0 var(--pin-color),
+    2px 6px 0 0 var(--pin-color), 4px 6px 0 0 var(--pin-color), 6px 6px 0 0 var(--pin-color),
+    8px 6px 0 0 var(--pin-color), 10px 6px 0 0 var(--pin-color), 12px 6px 0 0 var(--pin-color),
+    14px 6px 0 0 var(--pin-color), 0px 8px 0 0 var(--pin-color), 2px 8px 0 0 var(--pin-color),
+    4px 8px 0 0 var(--pin-color), 6px 8px 0 0 var(--pin-color), 8px 8px 0 0 var(--pin-color),
+    10px 8px 0 0 var(--pin-color), 12px 8px 0 0 var(--pin-color), 14px 8px 0 0 var(--pin-color),
+    16px 8px 0 0 var(--pin-color), 2px 10px 0 0 var(--pin-color), 4px 10px 0 0 var(--pin-color),
+    6px 10px 0 0 var(--pin-color), 8px 10px 0 0 var(--pin-color), 10px 10px 0 0 var(--pin-color),
+    12px 10px 0 0 var(--pin-color), 14px 10px 0 0 var(--pin-color), 4px 12px 0 0 var(--pin-color),
+    6px 12px 0 0 var(--pin-color), 8px 12px 0 0 var(--pin-color), 10px 12px 0 0 var(--pin-color),
+    12px 12px 0 0 var(--pin-color), 6px 14px 0 0 var(--pin-color), 8px 14px 0 0 var(--pin-color),
+    10px 14px 0 0 var(--pin-color), 8px 16px 0 0 var(--pin-color);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tb-card:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: inset 0 0 0 2px var(--frame-light), 6px 6px 0 0 var(--shadow-hard);
+  }
+}
+
+.tb-card--overdue {
+  border-color: var(--seal-critical);
+}
+
+.tb-card__title {
+  margin: 0 0 0.25rem;
+}
+
+/* Sits directly under the title, like a subtitle, so a smaller gap below
+   it than .tb-card__status gets on its own — the status line is what
+   needs the larger 0.75rem breathing room before .tb-card__stats. */
+.tb-card__client {
+  margin: 0 0 0.25rem;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+}
+
+.tb-card__status {
+  margin: 0 0 0.75rem;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+}
+
+.tb-card__stats {
+  display: flex;
+  gap: 1.5rem;
+  margin: 0;
+}
+
+.tb-card__stats dt {
+  font-size: 0.7rem;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tb-card__stats dd {
+  margin: 0;
+  font-weight: bold;
+}
+
+.tb-ribbon {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  background: var(--seal-critical);
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: bold;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 0.2rem 0.5rem;
+  border: 3px solid var(--frame-dark);
+  box-shadow: 3px 3px 0 0 var(--shadow-hard);
+}
+
+/* -------------------------------------------------------------- quest scroll */
+
+.tb-scroll {
+  padding: 1.5rem;
+}
+
+.tb-scroll__header h2 {
+  margin: 0 0 0.25rem;
+}
+
+.tb-scroll__meta {
+  margin: 0 0 0.5rem;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  font-size: 0.85rem;
+}
+
+.tb-scroll__dir code {
+  background: rgba(0, 0, 0, 0.08);
+  padding: 0.1rem 0.4rem;
+  font-size: 0.85rem;
+}
+
+.tb-scroll__notes {
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.tb-task-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.tb-task-tab[aria-pressed='true'] {
+  background: linear-gradient(to bottom, var(--panel-bottom), var(--panel-top));
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.tb-task-tree {
+  margin: 1rem 0;
+}
+
+.tb-task {
+  border-top: 2px dashed var(--frame-light);
+  padding: 0.5rem 0;
+}
+
+/* Everything in the history tab is finished business — a touch less
+   visually prominent than the active list, without going as far as
+   .tb-task--done's strikethrough (see renderHistoryTaskNode's comment). */
+.tb-task--history {
+  opacity: 0.85;
+}
+
+.tb-task__row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.tb-task__title {
+  flex: 1 1 auto;
+  min-width: 8ch;
+}
+
+.tb-task--done .tb-task__title {
+  text-decoration: line-through;
+  color: var(--ink-soft);
+}
+
+.tb-task__time {
+  font-size: 0.8rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+/* Checked against both panel gradient stops: 7.68:1 / 6.13:1, comfortably
+   past WCAG AA. Reuses --good-dark (the checkbox's "done" colour) rather
+   than introducing a new hue — billed is a resolved, positive state, not
+   a warning. */
+.tb-task__billed {
+  font-size: 0.8rem;
+  color: var(--good-dark);
+  white-space: nowrap;
+}
+
+/* Plain muted text, not a flag colour — a non-billable task isn't wrong or
+   unresolved, it's a deliberate choice, same neutral treatment as
+   .tb-task__time right above it. */
+.tb-task__nonbillable {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.tb-task__note {
+  margin: 0.35rem 0 0 2.4rem;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+}
+
+.tb-task__children {
+  margin-left: 1.6rem;
+  border-left: 3px solid var(--frame-light);
+  padding-left: 0.75rem;
+}
+
+.tb-due {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  padding: 0.1rem 0.5rem;
+  border: 2px solid var(--ink-soft);
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.tb-due--overdue {
+  background: var(--seal-critical);
+  border-color: var(--frame-dark);
+  color: #fff;
+}
+
+/* -------------------------------------------------------------------- lore */
+
+.tb-lore {
+  padding: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.tb-lore__search {
+  margin-bottom: 0.75rem;
+}
+
+.tb-lore__search input {
+  width: 100%;
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--ink);
+  border: 2px solid var(--ink-soft);
+  background: #fff;
+}
+
+.tb-lore__drop-hint {
+  margin: 0 0 0.75rem;
+  color: var(--ink-soft);
+  font-size: 0.8rem;
+  font-style: italic;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tb-lore {
+    transition: box-shadow 0.1s steps(2);
+  }
+}
+
+.tb-lore--dragover {
+  box-shadow: inset 0 0 0 2px var(--frame-light), inset 0 0 0 5px var(--gold), 4px 4px 0 0 var(--shadow-hard);
+}
+
+.tb-lore-list,
+.tb-archive-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tb-lore-item,
+.tb-archive-item {
+  border-top: 2px dashed var(--frame-light);
+  padding: 0.5rem 0;
+}
+
+.tb-archive-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.tb-archive-item__title {
+  flex: 1 1 auto;
+  min-width: 8ch;
+  font-weight: bold;
+}
+
+.tb-archive-item__date {
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.tb-lore-item__row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.tb-lore-item__title {
+  flex: 1 1 auto;
+  min-width: 8ch;
+}
+
+.tb-lore-item__date {
+  font-size: 0.75rem;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.tb-lore-item__note {
+  margin: 0.35rem 0 0;
+  color: var(--ink-soft);
+  font-size: 0.9rem;
+  white-space: pre-line;
+}
+
+.tb-lore-kind {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  padding: 0.1rem 0.4rem;
+  border: 2px solid var(--frame-dark);
+  color: #fff;
+  white-space: nowrap;
+}
+
+.tb-lore-kind--note {
+  background: var(--seal-normal);
+}
+
+.tb-lore-kind--url {
+  background: var(--gold);
+  /* White-on-gold measured at 2.73:1 — well under WCAG AA even for small
+     badge text. Dark ink instead, checked at 6.01:1. */
+  color: var(--ink);
+}
+
+.tb-lore-kind--file {
+  background: var(--good);
+}
+
+/* ---------------------------------------------------------- client/expenses/invoices */
+
+.tb-scroll__client {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+}
+
+.tb-scroll__archive {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.tb-expenses,
+.tb-invoices,
+.tb-contracts {
+  padding: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.tb-expense-list,
+.tb-invoice-list,
+.tb-contract-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.tb-expense-item,
+.tb-invoice-item,
+.tb-contract-item {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  border-top: 2px dashed var(--frame-light);
+  padding: 0.5rem 0;
+}
+
+.tb-expense-item__desc,
+.tb-invoice-item__number,
+.tb-contract-item__kind {
+  flex: 1 1 auto;
+  min-width: 8ch;
+  font-weight: bold;
+}
+
+.tb-expense-item__amount,
+.tb-invoice-item__amount {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.tb-uploaded-flag,
+.tb-client-invoice-flag {
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+/* The second line of a row on the Invoices page: who it's for, which quests
+   it covers, when. flex-basis 100% puts it on its own line, since
+   .tb-invoice-item wraps. */
+.tb-invoice-item__meta {
+  flex: 0 0 100%;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+}
+
+/* Deliberately not wrapped in .tb-field — that class is sized for a
+   full-width dialog form field, too heavy for an inline row control sitting
+   next to a couple of icon buttons. */
+.tb-expense-item__category {
+  font: inherit;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  padding: 0.15rem 0.4rem;
+  border: 2px solid var(--ink-soft);
+  background: #fff;
+  color: var(--ink);
+}
+
+/* Urgency gem — drawn as pixel art with the box-shadow technique: one 2px
+   base square, plus one box-shadow per additional "pixel" in the grid,
+   generated from a 9x9 diamond so no coordinate was typed by hand-eye
+   guesswork. Purely decorative (aria-hidden in the markup); colour alone
+   still carries the urgency meaning.
+
+   box-shadow paints outside an element's own box without reserving layout
+   space for what it paints — so the shadow-caster can't be .tb-seal itself,
+   or the 18x18 rendered icon would visually overlap whatever sits next to
+   it in the flex row. .tb-seal is sized to the icon's real footprint and
+   participates in layout normally; ::before is the actual 2px shadow
+   origin, pinned to its top-left corner. */
+.tb-seal {
+  position: relative;
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+
+.tb-seal::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2px;
+  height: 2px;
+  box-shadow: 8px 0px 0 0 var(--seal-color), 6px 2px 0 0 var(--seal-color), 8px 2px 0 0 var(--seal-color),
+    10px 2px 0 0 var(--seal-color), 4px 4px 0 0 var(--seal-color), 6px 4px 0 0 var(--seal-color),
+    8px 4px 0 0 var(--seal-color), 10px 4px 0 0 var(--seal-color), 12px 4px 0 0 var(--seal-color),
+    2px 6px 0 0 var(--seal-color), 4px 6px 0 0 var(--seal-color), 6px 6px 0 0 var(--seal-color),
+    8px 6px 0 0 var(--seal-color), 10px 6px 0 0 var(--seal-color), 12px 6px 0 0 var(--seal-color),
+    14px 6px 0 0 var(--seal-color), 0px 8px 0 0 var(--seal-color), 2px 8px 0 0 var(--seal-color),
+    4px 8px 0 0 var(--seal-color), 6px 8px 0 0 var(--seal-color), 8px 8px 0 0 var(--seal-color),
+    10px 8px 0 0 var(--seal-color), 12px 8px 0 0 var(--seal-color), 14px 8px 0 0 var(--seal-color),
+    16px 8px 0 0 var(--seal-color), 2px 10px 0 0 var(--seal-color), 4px 10px 0 0 var(--seal-color),
+    6px 10px 0 0 var(--seal-color), 8px 10px 0 0 var(--seal-color), 10px 10px 0 0 var(--seal-color),
+    12px 10px 0 0 var(--seal-color), 14px 10px 0 0 var(--seal-color), 4px 12px 0 0 var(--seal-color),
+    6px 12px 0 0 var(--seal-color), 8px 12px 0 0 var(--seal-color), 10px 12px 0 0 var(--seal-color),
+    12px 12px 0 0 var(--seal-color), 6px 14px 0 0 var(--seal-color), 8px 14px 0 0 var(--seal-color),
+    10px 14px 0 0 var(--seal-color), 8px 16px 0 0 var(--seal-color);
+}
+
+.tb-seal--low {
+  --seal-color: var(--seal-low);
+}
+
+.tb-seal--normal {
+  --seal-color: var(--seal-normal);
+}
+
+.tb-seal--high {
+  --seal-color: var(--seal-high);
+}
+
+.tb-seal--critical {
+  --seal-color: var(--seal-critical);
+}
+
+/* Urgency badge picker — the task dialog's urgency field, reusing the
+   .tb-seal gem above instead of introducing a second colour system. Unlike
+   every other .tb-seal in this file (always aria-hidden, always sitting
+   next to separately-visible text elsewhere in a row), the gem here IS the
+   input's own visual state, so each option keeps a real text label next to
+   it rather than leaning on colour alone. */
+.tb-urgency {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.tb-urgency__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.6rem;
+  border: 2px solid var(--ink-soft);
+  background: #fff;
+  color: var(--ink);
+  text-transform: none;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+/* The actual <input> stays in the tab order and reachable by a screen
+   reader — only its own visual box disappears; the badge around it is
+   what shows checked/unchecked state instead. */
+.tb-urgency__option input[type='radio'] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  opacity: 0;
+}
+
+.tb-urgency__option:has(:checked) {
+  border-color: var(--frame);
+  background: linear-gradient(to bottom, var(--panel-top), var(--panel-bottom));
+  box-shadow: inset 0 0 0 2px var(--gold);
+  font-weight: bold;
+}
+
+/* :focus-within, not :focus — the real focus target is the 1px, opacity:0
+   radio above, so the visible focus ring has to be drawn on its wrapper. */
+.tb-urgency__option:focus-within {
+  outline: 2px solid var(--gold);
+  outline-offset: 1px;
+}
+
+/* Checkbox — square pixel frame; the checkmark keeps the original
+   rotated-border construction (a smooth diagonal reads fine at this size,
+   and re-deriving it as a stepped pixel glyph risked a lopsided result for
+   very little visual gain at ~16px). */
+.tb-checkbox {
+  position: relative;
+  width: 1.2rem;
+  height: 1.2rem;
+  flex-shrink: 0;
+  border: 2px solid var(--ink-soft);
+  background: rgba(255, 255, 255, 0.6);
+  padding: 0;
+  cursor: pointer;
+}
+
+.tb-checkbox:hover {
+  background: rgba(255, 255, 255, 1);
+}
+
+.tb-checkbox[aria-checked='true'] {
+  background: var(--good);
+  border-color: var(--good-dark);
+}
+
+.tb-checkbox[aria-checked='true']::after {
+  content: '';
+  position: absolute;
+  left: 0.3rem;
+  top: 0.06rem;
+  width: 0.3rem;
+  height: 0.56rem;
+  border-right: 2px solid #fff3e6;
+  border-bottom: 2px solid #fff3e6;
+  transform: rotate(40deg);
+}
+
+/* ---------------------------------------------------------------- dialogs */
+
+.tb-dialog {
+  position: relative;
+  padding: 1.5rem;
+  max-width: 26rem;
+  width: calc(100% - 2rem);
+}
+
+.tb-dialog::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.tb-dialog h2 {
+  margin-top: 0;
+  /* Room for .tb-dialog__close below, which every dialog has now, so the
+     heading text never runs under the button before wrapping. */
+  padding-right: 2rem;
+}
+
+/* Corner close × on every dialog — the Cancel button at each dialog's
+   bottom already closes it the same way (see app.js, which wires both to
+   the same handler per dialog, e.g. cancel-quest), this is a second,
+   faster-to-reach affordance, not a replacement for it. Lives as the
+   dialog's first child, a sibling of its <form> rather than nested inside
+   it, so it stays fixed to the dialog's own corner regardless of which
+   step a multi-step form (e.g. #contract-dialog) is currently showing.
+   Same size at every viewport width — a dialog is equally reachable on
+   desktop and mobile, unlike the header's hamburger menu, so there's no
+   breakpoint to key off here. */
+.tb-dialog__close {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: none;
+  background: none;
+  font-size: 1rem;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.tb-dialog__close:hover {
+  color: var(--ember-dark);
+}
+
+.tb-dialog__hint {
+  margin: 0 0 1rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.tb-field {
+  display: block;
+  margin-bottom: 0.9rem;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+}
+
+/* .tb-field's own display:block above beats the UA stylesheet's
+   [hidden]{display:none} at equal specificity, so every data-field group
+   the dialogs toggle via el.hidden (MODE_FIELDS, CLIENT_MODE_FIELDS,
+   CONTRACT_KIND_FIELDS, LORE_KIND_FIELDS in app.js) was rendering visible
+   and typeable regardless of which mode/kind was actually selected — the
+   JS logic was already computing the right visibility, this is the only
+   thing that was ever wrong. Scoped to .tb-field rather than a blanket
+   [hidden] reset: .tb-btn sets no display of its own, so button hiding
+   (e.g. taskFormDelete) already worked without any help. */
+.tb-field[hidden] {
+  display: none;
+}
+
+.tb-field input,
+.tb-field select,
+.tb-field textarea {
+  display: block;
+  width: 100%;
+  margin-top: 0.3rem;
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+  font-size: 0.95rem;
+  text-transform: none;
+  color: var(--ink);
+  border: 2px solid var(--ink-soft);
+  background: #fff;
+}
+
+.tb-field__inline {
+  display: inline-block;
+  margin-right: 1rem;
+}
+
+/* A checkbox or radio sitting beside its label text. .tb-field input above
+   forces display: block and width: 100% on every input — right for a text
+   field under its label, but it stacks a checkbox on its own line above the
+   words it belongs to. This modifier is opt-in, used by the two Invoices-page
+   dialogs, so existing dialogs (which have always rendered this way) are left
+   exactly as they were. */
+.tb-field--check input[type='checkbox'],
+.tb-field--check input[type='radio'] {
+  display: inline-block;
+  width: auto;
+  margin: 0 0.5rem 0 0;
+  vertical-align: middle;
+}
+
+/* One repeatable row in the contract dialog's expense list — outside any
+   .tb-field wrapper (there's no fixed count of these to give each its own
+   label), so its inputs need their own appearance rather than inheriting
+   .tb-field input's rules above, which assume a single stacked field under
+   a label (width: 100%; margin-top for the gap under that label — neither
+   makes sense in a flex row like this one). */
+.tb-contract-expense-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-bottom: 0.5rem;
+}
+
+.tb-contract-expense-row input {
+  padding: 0.4rem 0.5rem;
+  font: inherit;
+  font-size: 0.95rem;
+  color: var(--ink);
+  border: 2px solid var(--ink-soft);
+  background: #fff;
+}
+
+.tb-contract-expense-row__description {
+  flex: 1;
+}
+
+.tb-contract-expense-row__amount {
+  flex: 0 0 6rem;
+}
+
+.tb-field__inline input {
+  width: 6rem;
+}
+
+fieldset.tb-field {
+  border: 2px solid var(--frame-light);
+  padding: 0.6rem 0.75rem;
+}
+
+fieldset.tb-field legend {
+  padding: 0 0.3rem;
+}
+
+/* The selected existing client's own fields, as plain text — picking
+   "existing" means using that client's record as-is, not editing it here,
+   so this reads like the quest header's own client/status lines rather
+   than another set of form fields. */
+.tb-client-readout {
+  margin-top: 0.5rem;
+}
+
+.tb-client-readout dt {
+  margin-top: 0.5rem;
+}
+
+.tb-client-readout dd {
+  margin: 0;
+  /* .tb-field uppercases everything by default (see above); a contact
+     name, email, or address should read in its own real casing, the same
+     override .tb-field input/select/textarea already need for typed
+     values. */
+  text-transform: none;
+  color: var(--ink);
+  white-space: pre-line;
+}
+
+.tb-dialog__error {
+  color: var(--seal-critical);
+  font-weight: bold;
+  min-height: 1.2em;
+  text-transform: none;
+}
+
+.tb-dialog__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.6rem;
+  margin-top: 1rem;
+}
+
+/* margin-right: auto pins this to the left edge and pushes every sibling
+   after it (Cancel, the primary button) to the right, regardless of
+   .tb-dialog__actions's own justify-content — the usual way to break one
+   item out of an otherwise flex-end-aligned row without a wrapper element.
+   Solid fill + white text rather than red text on the cream panel
+   gradient: checked, red-on-cream only clears 3.83:1 against the gradient's
+   darker stop (fails WCAG AA's 4.5:1); white-on-solid-red clears 5.83:1. */
+.tb-dialog__delete {
+  margin-right: auto;
+  background: var(--seal-critical);
+  border-color: var(--frame-dark);
+  color: #fff;
+}
+
+.tb-dialog__delete:hover {
+  background: var(--frame-dark);
+}
+
+/* ------------------------------------------------------------------ tax view */
+
+.tb-tax {
+  padding: 1.5rem;
+}
+
+/* ------------------------------------------------------------------ invoices page */
+
+/* The Invoices page — its own class rather than reusing .tb-invoices, which
+   is the quest view's invoice section and carries a top margin meant for
+   sitting below other sections, not for being the whole page. */
+.tb-invoices-page {
+  padding: 1.5rem;
+}
+
+.tb-invoice-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.25rem;
+  margin: 0.5rem 0 1rem;
+}
+
+.tb-invoice-filters label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+/* Deliberately not .tb-field: that's sized for a full-width dialog form
+   field, too heavy for a compact filter sitting in a row. */
+.tb-invoice-filters select {
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 0.25rem 0.4rem;
+  border: 2px solid var(--ink-soft);
+  background: #fff;
+  color: var(--ink);
+  max-width: 16rem;
+}
+
+.tb-login {
+  max-width: 26rem;
+  margin: 3rem auto 0;
+  padding: 1.75rem;
+}
+
+.tb-login h2 {
+  margin-top: 0;
+}
+
+.tb-login__toggle-create {
+  margin-top: 0.5rem;
+}
+
+.tb-tax__nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.tb-tax__disclaimer {
+  margin: 0 0 1.25rem;
+  font-size: 0.85rem;
+  color: var(--ink-soft);
+  font-style: italic;
+}
+
+.tb-tax__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 1rem;
+  margin: 0 0 1.5rem;
+}
+
+.tb-tax__summary dt {
+  font-size: 0.7rem;
+  color: var(--ink-soft);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 0.15rem;
+}
+
+.tb-tax__summary dd {
+  margin: 0;
+  font-size: 1.1rem;
+  font-weight: bold;
+}
+
+.tb-tax-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 1.5rem;
+  font-size: 0.85rem;
+}
+
+.tb-tax-table th,
+.tb-tax-table td {
+  text-align: left;
+  padding: 0.4rem 0.5rem;
+  border-bottom: 2px dashed var(--frame-light);
+}
+
+.tb-tax-table th {
+  text-transform: uppercase;
+  font-size: 0.7rem;
+  letter-spacing: 0.03em;
+  color: var(--ink-soft);
+  border-bottom: 2px solid var(--frame);
+}
+
+.tb-tax-table .tb-right {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Amber tint, not a solid fill — checked at this alpha, ink-on-tinted-panel
+   still clears 9.8:1+ against both gradient stops, so the flag doesn't need
+   its own text colour the way print.css's .doc-flag does. Same "notice, not
+   error" reasoning as .tb-notice: an uncategorized expense isn't wrong,
+   just unresolved. */
+.tb-tax-table__flag-row {
+  background: rgba(217, 146, 46, 0.18);
+}
+
+.tb-tax-table__flag-label {
+  font-style: italic;
+}
+
+@media (max-width: 480px) {
+  .tb-ascii-banner {
+    font-size: 0.7rem;
+  }
+
+  .tb-card-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Tablet and phone: collapse the menu behind a hamburger toggle. The menu row
+   itself no longer has to be hidden to keep it off the banner — on a wide
+   screen it wraps instead (see .tb-header above) — so this breakpoint is
+   purely about tablets and phones not getting a four-button row crammed
+   into the header, not about avoiding an overlap. 1024px covers landscape
+   tablets as well as phones. */
+@media (max-width: 1024px) {
+  .tb-header__menu-toggle {
+    display: inline-flex;
+  }
+
+  /* Full-width list, not the corner-anchored row above — overridden here
+     rather than in a new class, since only one of the two ever applies at
+     a given viewport width (same "later same-specificity rule wins by
+     source order" technique the 480px block above already uses for
+     .tb-ascii-banner). Positioned relative to .tb-header (this element's
+     nearest positioned ancestor once it's no longer pinned to the
+     right-hand corner), so left:0/right:0 span the full header width, not
+     just .tb-header__actions's own narrow, right-hugging box. */
+  .tb-header__menu {
+    display: none;
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    transform: none;
+    /* Back to auto: an absolutely-positioned child of a grid that names a
+       grid-column is placed against THAT column, not against the header,
+       which would squeeze the dropdown into one column's width. */
+    grid-column: auto;
+    justify-self: stretch;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    align-items: stretch;
+    gap: 0;
+    border: 3px solid var(--frame);
+    border-top: none;
+    box-shadow: inset 0 0 0 2px var(--frame-light), 4px 4px 0 0 var(--shadow-hard);
+    background: linear-gradient(to bottom, var(--panel-top), var(--panel-bottom));
+    z-index: 20;
+  }
+
+  .tb-header__menu.is-open {
+    display: flex;
+  }
+
+  /* Plain full-width list rows rather than individually beveled buttons —
+     the dropdown panel above already carries the pixel-bevel border, so a
+     second border per row would double up. A row's own .tb-btn/hover/
+     active styling (bevel, translate-on-click) is switched off here for
+     the same reason; colour is untouched, so all three keep matching
+     .tb-btn's own `color: var(--ink)`, still legible against the dropdown
+     panel's light gradient background. Targets every .tb-btn in the menu
+     rather than naming each item, so a new menu item gets the list-row look
+     without anyone having to remember to add it here. Same selector (and so
+     the same two-class specificity) as the always-on
+     ".tb-header__menu .tb-btn" rule above, and later in the file, so it
+     wins by source order — a rule naming one item's own class would lose to
+     it instead, since one class alone is lower specificity than two. */
+  .tb-header__menu .tb-btn {
+    width: 100%;
+    box-sizing: border-box;
+    text-align: left;
+    padding: 0.9rem 1rem;
+    font-size: 0.85rem;
+    border: none;
+    border-radius: 0;
+    border-bottom: 2px solid var(--frame);
+    box-shadow: none;
+    background: none;
+  }
+
+  .tb-header__menu .tb-btn:hover,
+  .tb-header__menu .tb-btn:active {
+    background: rgba(107, 67, 33, 0.12);
+    transform: none;
+  }
+
+  .tb-header__menu > :last-child {
+    border-bottom: none;
+  }
+}
